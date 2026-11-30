@@ -1,10 +1,10 @@
 # HomeKitState: minimal read-only Mac Catalyst app that prints the live state
 # of every HomeKit accessory as one JSON document on stdout, then exits.
 #
-# Signing (team and bundle id) lives in Signing.xcconfig, not here. To build
-# under your own Apple Developer team, either edit Signing.xcconfig, create a
-# gitignored Signing.local.xcconfig next to it (it is included last and wins),
-# or pass DEVELOPMENT_TEAM=... PRODUCT_BUNDLE_IDENTIFIER=... to xcodebuild.
+# Signing (team and bundle id) lives in Signing.xcconfig, which holds
+# placeholders, and your gitignored Signing.local.xcconfig next to it, which is
+# included last and wins. scripts/build_homekitstate.sh runs xcodegen and
+# xcodebuild and fails if the placeholders are still in effect. By hand:
 #
 #   cd app/HomeKitState && xcodegen
 #   xcodebuild -project HomeKitState.xcodeproj -scheme HomeKitState \

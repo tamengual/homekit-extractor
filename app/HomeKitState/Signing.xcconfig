@@ -1,13 +1,12 @@
 // Signing for HomeKitState. HomeKit is a restricted entitlement, so the app
 // must be signed by a paid Apple Developer team with a development profile
-// for this Mac (Xcode creates it with -allowProvisioningUpdates
-// -allowProvisioningDeviceRegistration).
+// for this Mac (scripts/build_homekitstate.sh passes -allowProvisioningUpdates
+// -allowProvisioningDeviceRegistration so Xcode creates it).
 //
-// Defaults below are the fork owner's. To use your own team without editing
-// this file, create Signing.local.xcconfig (gitignored) beside it with:
+// The values below are placeholders and the build helper refuses them.
+// Put your own in Signing.local.xcconfig (gitignored) beside this file:
 //   DEVELOPMENT_TEAM = ABCDE12345
-//   PRODUCT_BUNDLE_IDENTIFIER = com.example.HomeKitState
-// or pass the same settings on the xcodebuild command line.
+//   PRODUCT_BUNDLE_IDENTIFIER = <an explicit App ID with the HomeKit capability>
 
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
 PRODUCT_BUNDLE_IDENTIFIER = com.example.HomeKitState
