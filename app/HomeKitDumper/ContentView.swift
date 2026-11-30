@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var exporter = HomeKitExporter()
+    @StateObject private var cleaner = HomeKitCleaner()
 
     var body: some View {
         VStack(spacing: 20) {
@@ -56,6 +57,26 @@ struct ContentView: View {
                 .cornerRadius(8)
                 .padding(.horizontal)
             }
+
+            Divider().padding(.vertical, 8)
+
+            HStack(spacing: 12) {
+                Button("1. Preview cleanup") { cleaner.load() }
+                    .disabled(cleaner.busy)
+                Button("2. Apply cleanup") { cleaner.apply() }
+                    .disabled(!cleaner.ready || cleaner.busy)
+                    .tint(.red)
+            }
+            .buttonStyle(.borderedProminent)
+
+            ScrollView {
+                Text(cleaner.log.isEmpty ? cleaner.preview : cleaner.log)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: 360)
+            .padding(.horizontal)
 
             Spacer()
         }

@@ -101,6 +101,27 @@ python3 homekit_to_ha.py \
 > Use `--audit-json audit.json` to get a machine-readable report for scripting
 > or building a second-pass fixer.
 
+### Step 5: Clean Up Apple Home (Optional, changes your home)
+
+If you're moving to Home Assistant and your Home is a mess, this is a good time to tidy it, since you already have a backup in `homekit_export.json`. It also helps you get by in Apple Home until Home Assistant is ready.
+
+Automations often stop working without any warning: when a sensor or button is removed or re-paired, Home treats it as a new accessory and the automation keeps an empty trigger. Scenes lose their devices the same way.
+
+```bash
+cd scripts
+python3 build_cleanup_plan.py --export ../homekit_export.json -o homekit_cleanup_plan.json
+# keep or re-enable specific automations by name:
+#   --keep "Porch Light At Dusk" --enable "Sunset, Daily"
+```
+
+The plan lists disabled automations, enabled automations with no trigger left, and empty user scenes that nothing else uses. Read and edit it, then:
+
+1. Copy it to `~/Documents/homekit_cleanup_plan.json`.
+2. In the app, click **1. Preview cleanup**. Each item is matched against the live home by `uniqueIdentifier` and name; anything renamed, missing, no longer empty, or still used by a kept automation is skipped and listed. The preview is also saved to `~/Documents/homekit_cleanup_preview.txt`.
+3. Click **2. Apply cleanup**. Results go to `~/Documents/homekit_cleanup_log.json`.
+
+Deletions can't be undone from the app. Your export is the record of what was there.
+
 ## Project Structure
 
 ```
@@ -114,12 +135,14 @@ homekit-extractor/
 │       ├── HomeKitDumperApp.swift        # @main entry point
 │       ├── ContentView.swift            # UI — export button + status
 │       ├── HomeKitExporter.swift         # Core export engine (860 lines)
+│       ├── HomeKitCleaner.swift          # Optional cleanup: apply a reviewed plan
 │       ├── SafeKVCReader.m              # ObjC KVC wrapper
 │       ├── HomeKitDumper-Bridging-Header.h
 │       ├── Info.plist
 │       └── HomeKitDumper.entitlements
 ├── scripts/
 │   ├── homed_extract.py                 # Standalone homed DB reader
+│   ├── build_cleanup_plan.py            # Export → reviewable cleanup plan
 │   ├── merge_exports.py                 # Combines app + homed outputs
 │   ├── homekit_to_ha.py                 # HomeKit → Home Assistant converter
 │   └── entity_mapper.py                 # Accessory name → HA entity mapping
