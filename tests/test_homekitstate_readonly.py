@@ -26,6 +26,8 @@ class ReadOnlyCheckerTest(unittest.TestCase):
                 "home.executeActionSet(set) { _ in }",
                 "accessory.identify { _ in }",
                 "characteristic.enableNotification(true) { _ in }",
+                "home.unblockAccessory(accessory) { _ in }",
+                "trigger.enable(true) { _ in }",
             ]:
                 with open(os.path.join(tmp, "Bad.swift"), "w") as fh:
                     fh.write(line + "\n")

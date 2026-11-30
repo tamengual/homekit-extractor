@@ -288,7 +288,9 @@ final class StateRun: NSObject, HMHomeManagerDelegate {
                 "localizedDescription": service.localizedDescription,
                 "isPrimaryService": service.isPrimaryService,
                 "isUserInteractive": service.isUserInteractive,
-                "characteristics": service.characteristics.map { characteristicJSON($0, counts: &counts) },
+                "characteristics": service.characteristics.map {
+                    characteristicJSON($0, reachable: accessory.isReachable, counts: &counts)
+                },
             ]
         }
         return [
@@ -307,9 +309,15 @@ final class StateRun: NSObject, HMHomeManagerDelegate {
         ]
     }
 
-    static let numericFormats: Set<String> = ["int", "float", "uint8", "uint16", "uint32", "uint64"]
+    static let numericFormats: Set<String> = [
+        HMCharacteristicMetadataFormatInt, HMCharacteristicMetadataFormatFloat,
+        HMCharacteristicMetadataFormatUInt8, HMCharacteristicMetadataFormatUInt16,
+        HMCharacteristicMetadataFormatUInt32, HMCharacteristicMetadataFormatUInt64,
+    ]
 
-    private func characteristicJSON(_ characteristic: HMCharacteristic, counts: inout Counts) -> [String: Any] {
+    private func characteristicJSON(
+        _ characteristic: HMCharacteristic, reachable: Bool, counts: inout Counts
+    ) -> [String: Any] {
         counts.characteristics += 1
         var value = StateRun.jsonValue(characteristic.value)
         var json: [String: Any] = [
@@ -350,13 +358,17 @@ final class StateRun: NSObject, HMHomeManagerDelegate {
         counts.readAttempted += 1
         let outcome = outcomes[characteristic.uniqueIdentifier] ?? .notAttempted
         json["read_attempted"] = true
-        if case .ok = outcome {
+        var readOK = false
+        if case .ok = outcome { readOK = true }
+        // homed answers some reads of an unreachable accessory from its cache,
+        // so a successful read there is still reported as cached, never live.
+        if readOK && reachable {
             counts.live += 1
             json["read_ok"] = true
             json["source"] = "live"
             return json
         }
-        json["read_ok"] = false
+        json["read_ok"] = readOK
         if value == nil {
             counts.noValue += 1
             json["source"] = "none"

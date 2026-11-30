@@ -1,7 +1,8 @@
 #!/bin/bash
 # Fails if the HomeKitState app's sources reference any HomeKit API that
 # changes a home: writes, notifications, action sets, setup, add/remove/
-# update/assign calls, identify, or KVC writes. The app must stay read-only.
+# update/assign calls, unblocking, enabling triggers, identify, or KVC
+# writes. The app must stay read-only.
 #
 # Usage: scripts/check_homekitstate_readonly.sh [source-dir]
 # Default source dir: app/HomeKitState/HomeKitState
@@ -29,7 +30,7 @@ fi
 pattern='writeValue|enableNotification|updateAuthorizationData|executeActionSet'
 pattern+='|(^|[^A-Za-z0-9_])execute[[:space:]]*\('
 pattern+='|(^|[^A-Za-z0-9_])(add|remove|update|assign|unassign)[A-Z]'
-pattern+='|(^|[^A-Za-z0-9_])identify'
+pattern+='|(^|[^A-Za-z0-9_])identify|unblockAccessory|(^|[^A-Za-z0-9_])enable[[:space:]]*\('
 pattern+='|setValue|startSearchingForNewAccessories|performAccessorySetup'
 pattern+='|manageUsers|HMAccessorySetupManager|HMAccessoryBrowser'
 pattern+='|HMCharacteristicWriteAction|HMEventTrigger|HMTimerTrigger|HMActionSet'

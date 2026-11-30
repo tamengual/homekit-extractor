@@ -29,7 +29,7 @@ import time
 
 DEFAULT_APPS = ("~/Applications/HomeKitState.app", "/Applications/HomeKitState.app")
 DEFAULT_TIMEOUT = 300  # first run waits for the HomeKit prompt; app limits are 180 s + 60 s
-LAUNCH_GRACE = 10
+LAUNCH_GRACE = 5
 POLL_SECONDS = 0.25
 PROFILE_WARN_DAYS = 30
 REBUILD = "rebuild with scripts/build_homekitstate.sh and reinstall"
@@ -136,9 +136,11 @@ def run_app(app, timeout=DEFAULT_TIMEOUT):
                              or (seen and opener.poll() is not None)):
                 break
             elapsed = time.monotonic() - start
-            if not seen and elapsed > LAUNCH_GRACE and opener.poll() not in (None, 0):
-                raise StateError("HomeKitState did not launch (signing or expired profile?); "
-                                 f"{REBUILD}", 8)
+            if not seen and elapsed > LAUNCH_GRACE and opener.poll() is not None:
+                if not _read(out) and not _read(err):
+                    raise StateError("HomeKitState did not launch or crashed at start (check signing/"
+                                     "profile, or Console for a crash report)", 8)
+                break  # it ran and exited between polls: judge what it wrote
             if elapsed > timeout:
                 _stop(pids + ([opener.pid] if opener.poll() is None else []))
                 raise StateError(f"HomeKitState did not finish within {timeout:g} s and was stopped", 7)
@@ -203,7 +205,8 @@ def short_type(uuid):
 
 
 class Reader:
-    """Reads one service's values; counts those shown that were not read live."""
+    """Reads one service's values; counts those shown that are not current
+    (missing, null, wrong type, cached, or from an unreachable accessory)."""
 
     def __init__(self, service, reachable):
         self.chars = {}
@@ -216,24 +219,23 @@ class Reader:
     def has(self, ctype):
         return ctype in self.chars
 
-    def get(self, ctype):
+    def get(self, ctype, types=(int,)):
+        """The value if it is one of `types` (states: int; levels: int or float), else None."""
         char = self.chars.get(ctype)
-        if char is None:
-            return None
-        value = char.get("value")
-        if char.get("source") == "none" or value is None:
+        value = None if char is None or char.get("source") == "none" else char.get("value")
+        if isinstance(value, bool):
+            value = int(value)
+        if not isinstance(value, types):
             self.not_live += 1
             return None
         if char.get("source") != "live" or not self.reachable:
             self.not_live += 1
             self.last_known = True
-        return int(value) if isinstance(value, bool) else value
+        return value
 
 
 def _enum(table, value):
-    if value is None:
-        return "unknown"
-    return table.get(value, f"unknown ({value})") if isinstance(value, int) else f"unknown ({value})"
+    return "unknown" if value is None else table.get(value, f"unknown ({value})")
 
 
 def _num(value):
@@ -242,9 +244,12 @@ def _num(value):
     return "unknown" if value is None else str(value)
 
 
+NUMBER = (int, float)
+
+
 def _temp(celsius, fahrenheit):
-    if not isinstance(celsius, (int, float)):
-        return _num(celsius)
+    if celsius is None:
+        return "unknown"
     return _num(float(celsius * 9 / 5 + 32)) + "°F" if fahrenheit else _num(float(celsius)) + "°C"
 
 
@@ -255,7 +260,7 @@ def _on_off(r, on_type, level_type=None):
     if not on:
         return "off"
     if level_type and r.has(level_type):
-        level = r.get(level_type)
+        level = r.get(level_type, NUMBER)
         return f"on {_num(level)}%" if level is not None else "on (level unknown)"
     return "on"
 
@@ -271,7 +276,7 @@ def describe(category, r, fahrenheit):
     if category == "lock":
         return _enum(LOCK, r.get("1D"))
     if category == "thermostat":
-        return (f"{_temp(r.get('11'), fahrenheit)}, target {_temp(r.get('35'), fahrenheit)} "
+        return (f"{_temp(r.get('11', NUMBER), fahrenheit)}, target {_temp(r.get('35', NUMBER), fahrenheit)} "
                 f"({_enum(HC_TARGET, r.get('33'))} mode, {_enum(HC_CURRENT, r.get('F'))})")
     if category == "security":
         return _enum(SECURITY, r.get("66"))
@@ -280,13 +285,14 @@ def describe(category, r, fahrenheit):
     if category in ("motion", "occupancy", "leak", "smoke"):
         return _enum(DETECTED, r.get({"motion": "22", "occupancy": "71", "leak": "70", "smoke": "76"}[category]))
     if category == "temperature":
-        return _temp(r.get("11"), fahrenheit)
+        return _temp(r.get("11", NUMBER), fahrenheit)
     if category == "humidity":
-        return f"{_num(r.get('10'))}%"
+        humidity = r.get("10", NUMBER)
+        return "unknown" if humidity is None else f"{_num(humidity)}%"
     if category == "garage":
         return _enum(DOOR, r.get("E"))
     if category == "covering":
-        position = r.get("6D")
+        position = r.get("6D", NUMBER)
         return "unknown" if position is None else "closed" if position == 0 else f"open {_num(position)}%"
     return "unknown"
 
@@ -309,13 +315,13 @@ def summarize(doc, room=None, name=None):
             if room and _fold(room) != _fold(room_name):
                 continue
             reachable = acc.get("isReachable") is not False
-            if not reachable and (not name or _fold(name) in _fold(acc.get("name"))):
+            labels = [s.get("name") or acc.get("name") or "?" for s in acc.get("services", [])]
+            wanted = lambda label: not name or _fold(name) in _fold(label) or _fold(name) in _fold(acc.get("name"))
+            if not reachable and (any(map(wanted, labels)) or wanted(acc.get("name"))):
                 unreachable.append(acc.get("name") or "?")
-            for service in acc.get("services", []):
+            for service, label in zip(acc.get("services", []), labels):
                 category = SERVICES.get(short_type(service.get("type")))
-                label = service.get("name") or acc.get("name") or "?"
-                if category is None or (name and _fold(name) not in _fold(label)
-                                        and _fold(name) not in _fold(acc.get("name"))):
+                if category is None or not wanted(label):
                     continue
                 r = Reader(service, reachable)
                 state = describe(category, r, fahrenheit)

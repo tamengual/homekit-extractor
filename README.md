@@ -149,7 +149,7 @@ Deletions can't be undone from the app. Your export is the record of what was th
 What it is and is not:
 
 - **Read-only.** The app reads values and never writes, runs scenes or changes your Home. `scripts/check_homekitstate_readonly.sh` (part of the test suite) fails if any HomeKit API that changes a home appears in its sources.
-- **Current values, labelled.** Every value carries `source: live|cached|none`. The summary marks anything not read live in this run as "last known" or "unknown", treats every value of an unreachable accessory as last known, and ends with an `incomplete: N values not read live` line when any shown value was not live.
+- **Current values, labelled.** Every value carries `source: live|cached|none`. Values of unreachable accessories are reported as `cached`, because HomeKit answers some of their reads from its cache. The summary marks anything not read live in this run as "last known" or "unknown", treats every value of an unreachable accessory as last known, and ends with an `incomplete: N values not read live` line when any shown value was not live.
 - **Nothing stored.** Output goes to stdout. The wrapper reads the app's output from a private temp folder and deletes it.
 - **No inputs.** The app reads no arguments, environment variables or config files and shows no window.
 

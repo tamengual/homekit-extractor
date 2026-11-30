@@ -101,6 +101,10 @@ class SummaryTest(unittest.TestCase):
         doc["homes"][0]["accessories"][11]["services"][1]["characteristics"][4]["value"] = 1
         self.assertIn("  Heat Pump: thermostat 68.9°F, target 69.8°F (auto mode, cooling)", hs.summarize(doc))
 
+    def test_name_filter_applies_to_unreachable_footer(self):
+        self.assertIn("unreachable (values last known): Desk Lamp", hs.summarize(invented_home(), name="lamp"))
+        self.assertFalse(any(l.startswith("unreachable") for l in hs.summarize(invented_home(), name="door")))
+
     def test_filters(self):
         lines = hs.summarize(invented_home(), room="KITCHEN")
         self.assertIn("Kitchen: 1 contact closed, 1 light off", lines)
@@ -110,6 +114,54 @@ class SummaryTest(unittest.TestCase):
                          ["  Back Door: contact open", "  Front Door: lock locked", "  Side Door: lock unlocked"])
         self.assertEqual(lines[-1], "complete: every value shown was read live")
         self.assertEqual(hs.summarize(invented_home(), room="Attic")[1], "no matching accessories")
+
+
+def one(service, chars, reachable=True):
+    """Summary lines for a home holding one accessory named X in room R."""
+    doc = {"generatedAt": "t", "readSeconds": 1, "homes": [{"accessories": [acc("X", "R", service, chars, reachable)]}]}
+    return hs.summarize(doc)
+
+
+class MappingTest(unittest.TestCase):
+    """Expected strings follow the meanings in HomeKit's HMCharacteristicDefines.h."""
+
+    def check(self, service, chars, line, incomplete=0):
+        lines = one(service, chars)
+        self.assertIn(line, lines)
+        self.assertEqual(lines[-1], f"incomplete: {incomplete} values not read live (marked last known or unknown)"
+                         if incomplete else "complete: every value shown was read live")
+
+    def test_security_system(self):
+        for value, text in enumerate(["armed stay", "armed away", "armed night", "disarmed", "triggered"]):
+            self.check("7E", [char("66", value)], f"  X: security {text}")
+
+    def test_occupancy_leak_smoke(self):
+        for service, ctype, kind in (("86", "71", "occupancy"), ("83", "70", "leak"), ("87", "76", "smoke")):
+            self.check(service, [char(ctype, 1)], f"  X: {kind} detected")
+            self.check(service, [char(ctype, 0)], f"R: 1 {kind} sensor clear")
+
+    def test_window_covering_fan_humidity(self):
+        self.check("8C", [char("6D", 40)], "  X: covering open 40%")
+        self.check("8C", [char("6D", 0)], "R: 1 covering closed")
+        self.check("B7", [char("B0", 1), char("29", 50, fmt="float")], "  X: fan on 50%")
+        self.check("B7", [char("B0", 0)], "R: 1 fan off")
+        self.check("82", [char("10", 45, fmt="float")], "  X: humidity 45%")
+        self.check("82", [char("10", None, source="none", fmt="float")], "  X: humidity unknown", incomplete=1)
+        self.check("8A", [char("11", "warm", fmt="float")], "  X: temperature unknown", incomplete=1)
+
+    def test_thermostat_heat_and_cool(self):
+        temps = [char("11", 19, fmt="float"), char("35", 21, fmt="float")]
+        self.check("4A", temps + [char("33", 1), char("F", 1)], "  X: thermostat 19°C, target 21°C (heat mode, heating)")
+        self.check("4A", temps + [char("33", 2), char("F", 0)], "  X: thermostat 19°C, target 21°C (cool mode, idle)")
+
+    def test_cached_but_reachable_stays_listed(self):
+        self.check("80", [char("6A", 0, source="cached")], "  X: contact closed (last known)", incomplete=1)
+        self.check("43", [char("25", False, source="cached", fmt="bool")], "  X: light off (last known)", incomplete=1)
+
+    def test_missing_characteristic_and_string_value(self):
+        self.check("45", [], "  X: lock unknown", incomplete=1)
+        self.check("80", [char("6A", "0")], "  X: contact unknown", incomplete=1)
+        self.check("49", [char("25", "0", fmt="bool")], "  X: switch unknown", incomplete=1)
 
 
 class FakeOpen:
@@ -191,9 +243,12 @@ class WrapperTest(unittest.TestCase):
 
     def test_did_not_launch(self):
         with mock.patch.object(hs, "LAUNCH_GRACE", 0):
-            code, _, err = self.run_main(FakeOpen(returncode=1), holders=[[]] * 1000)
-        self.assertEqual(code, 8)
-        self.assertIn("did not launch", err)
+            code, _, err = self.run_main(FakeOpen(returncode=0), holders=[[]] * 1000)
+            self.assertEqual(code, 8)
+            self.assertIn("did not launch or crashed at start", err)
+            # Never seen, but it wrote something: judge the output instead of waiting.
+            code, _, err = self.run_main(FakeOpen(stdout="{", stderr=NOISE), holders=[[]] * 1000)
+            self.assertEqual(code, 6)
 
     def test_profile_expiry(self):
         os.makedirs(os.path.join(self.app, "Contents"))

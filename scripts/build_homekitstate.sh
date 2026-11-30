@@ -15,7 +15,13 @@ xcb=(xcodebuild -project "$proj_dir/HomeKitState.xcodeproj" -scheme HomeKitState
 command -v xcodegen >/dev/null || { echo "build_homekitstate: xcodegen not found (brew install xcodegen)" >&2; exit 1; }
 (cd "$proj_dir" && xcodegen generate --quiet)
 
-settings="$("${xcb[@]}" -showBuildSettings 2>/dev/null)"
+errlog="$(mktemp)"
+trap 'rm -f "$errlog"' EXIT
+if ! settings="$("${xcb[@]}" -showBuildSettings 2>"$errlog")"; then
+  cat "$errlog" >&2
+  echo "build_homekitstate: xcodebuild -showBuildSettings failed (output above); check Xcode and $proj_dir/project.yml" >&2
+  exit 1
+fi
 team="$(awk -F' = ' '$1 ~ /^ *DEVELOPMENT_TEAM$/ {print $2; exit}' <<<"$settings")"
 bundle="$(awk -F' = ' '$1 ~ /^ *PRODUCT_BUNDLE_IDENTIFIER$/ {print $2; exit}' <<<"$settings")"
 if [ -z "$team" ] || [ "$team" = YOUR_TEAM_ID ] || [[ "$bundle" == com.example.* ]]; then
