@@ -19,10 +19,23 @@ enum ExitCode: Int32 {
     case noHomes = 3
     case homesTimeout = 4
     case encoding = 5
+
+    /// Stable token for the stderr line; scripts/homekit_state.py matches it.
+    var token: String {
+        switch self {
+        case .ok: return "ok"
+        case .denied: return "denied"
+        case .noHomes: return "no_homes"
+        case .homesTimeout: return "homes_timeout"
+        case .encoding: return "encoding"
+        }
+    }
 }
 
+/// Writes one line `HomeKitState: error=<token> <message>` to stderr and exits.
+/// `open -W` does not relay exit codes, so the wrapper reads this line instead.
 func fail(_ code: ExitCode, _ message: String) -> Never {
-    FileHandle.standardError.write(Data("HomeKitState: \(message)\n".utf8))
+    FileHandle.standardError.write(Data("HomeKitState: error=\(code.token) \(message)\n".utf8))
     exit(code.rawValue)
 }
 
@@ -294,16 +307,28 @@ final class StateRun: NSObject, HMHomeManagerDelegate {
         ]
     }
 
+    static let numericFormats: Set<String> = ["int", "float", "uint8", "uint16", "uint32", "uint64"]
+
     private func characteristicJSON(_ characteristic: HMCharacteristic, counts: inout Counts) -> [String: Any] {
         counts.characteristics += 1
-        let value = StateRun.jsonValue(characteristic.value)
+        var value = StateRun.jsonValue(characteristic.value)
         var json: [String: Any] = [
             "uniqueIdentifier": characteristic.uniqueIdentifier.uuidString,
             "type": characteristic.characteristicType,
             "localizedDescription": characteristic.localizedDescription,
             "properties": characteristic.properties,
-            "value": value ?? NSNull(),
         ]
+        // Bridged accessories send 0/1 as booleans on numeric characteristics
+        // (Brightness, Contact Sensor State, Heating/Cooling State). Report the
+        // number the format promises and flag the original type.
+        if let number = characteristic.value as? NSNumber,
+           CFGetTypeID(number) == CFBooleanGetTypeID(),
+           let format = characteristic.metadata?.format,
+           StateRun.numericFormats.contains(format) {
+            value = number.boolValue ? 1 : 0
+            json["raw_type"] = "bool"
+        }
+        json["value"] = value ?? NSNull()
         if let metadata = characteristic.metadata {
             var meta: [String: Any] = [:]
             if let format = metadata.format { meta["format"] = format }
