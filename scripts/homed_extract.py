@@ -624,6 +624,41 @@ def _build_accessory_lookup(
     return lookup
 
 
+def _dump_inventory(cur: sqlite3.Cursor, rooms: dict[int, str]) -> list[dict]:
+    """Full accessory inventory: name, make/model, uuid, room, plus serial
+    number and bridge linkage when the schema version carries those columns."""
+    cur.execute('PRAGMA table_info("ZMKFACCESSORY")')
+    cols = {row[1] for row in cur.fetchall()}
+    extra = [c for c in ("ZSERIALNUMBER", "ZBRIDGE", "ZFIRMWAREVERSION") if c in cols]
+    sel = "Z_PK, ZCONFIGUREDNAME, ZMANUFACTURER, ZMODEL, ZUNIQUEIDENTIFIER, ZROOM"
+    if extra:
+        sel += ", " + ", ".join(extra)
+    cur.execute(f"SELECT {sel} FROM ZMKFACCESSORY")
+    row_pk_name: dict[int, str] = {}
+    raw = cur.fetchall()
+    for row in raw:
+        row_pk_name[row[0]] = row[1] or ""
+    inventory = []
+    for row in raw:
+        pk, name, mfr, model, uid, room_pk = row[:6]
+        item = {
+            "name": name,
+            "manufacturer": mfr,
+            "model": model,
+            "uuid": uid,
+            "room": rooms.get(room_pk, "") if room_pk else "",
+        }
+        for col, val in zip(extra, row[6:]):
+            if col == "ZBRIDGE":
+                item["bridge"] = row_pk_name.get(val, "") if val else ""
+            elif col == "ZSERIALNUMBER":
+                item["serialNumber"] = val
+            elif col == "ZFIRMWAREVERSION":
+                item["firmwareVersion"] = val
+        inventory.append(item)
+    return inventory
+
+
 def _build_service_lookup(
     cur: sqlite3.Cursor, accessories: dict[int, dict]
 ) -> dict[int, dict]:
@@ -922,6 +957,7 @@ def extract(db_path: str, verbose: bool = False) -> dict:
 
         all_automations.append(auto)
 
+    inventory = _dump_inventory(cur, rooms)
     conn.close()
 
     # -- Compute summary stats ----------------------------------------------
@@ -965,6 +1001,8 @@ def extract(db_path: str, verbose: bool = False) -> dict:
             "services": len(svc_names),
             "characteristics": len(char_info),
         },
+        "rooms": sorted(r for r in rooms.values() if r),
+        "accessories": inventory,
         "automations": all_automations,
     }
     return output
