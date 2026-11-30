@@ -180,6 +180,33 @@ class HomedSchemaTest(unittest.TestCase):
         types = [e["eventType"] for e in self.by_name(out, "Automation 1")["events"]]
         self.assertIn("entity:MKFFutureEvent", types)
 
+    def test_characteristics_resolve_by_service_and_instance_id(self):
+        # Instance ids (10, 10, 11) differ from Z_PK and repeat across services, so a Z_PK
+        # lookup or an instance-id-only lookup resolves wrongly.
+        for numbering in (NUMBERING_ORIGINAL, NUMBERING_MACOS27):
+            with self.subTest(numbering=numbering["MKFTrigger"]):
+                self.db = os.path.join(self.tmp.name, f"core-{numbering['MKFTrigger']}.sqlite")
+                out = self.extract(numbering)
+                a1, a2 = self.by_name(out, "Automation 1"), self.by_name(out, "Automation 2")
+                ev1, ev2 = a1["events"][0], a2["events"][0]
+                act = a1["actionSets"][0]["actions"][0]
+                self.assertEqual((ev1["accessory"], ev1["characteristic"], ev1["serviceId"]),
+                                 ("Sensor 1", "Power State", 2))
+                self.assertEqual((ev2["accessory"], ev2["characteristic"], ev2["serviceId"]),
+                                 ("Sensor 1", "Current Temperature", 2))
+                self.assertEqual((act["accessoryName"], act["characteristic"], act["serviceId"]),
+                                 ("Lamp 1", "Power State", 1))
+                for item in (ev1, ev2, act):
+                    self.assertIs(type(item["serviceId"]), int)
+
+    def test_provided_name_is_used_when_configured_name_is_empty(self):
+        for numbering in (NUMBERING_ORIGINAL, NUMBERING_MACOS27):
+            with self.subTest(numbering=numbering["MKFTrigger"]):
+                self.db = os.path.join(self.tmp.name, f"core-{numbering['MKFTrigger']}.sqlite")
+                a1 = self.by_name(self.extract(numbering), "Automation 1")
+                self.assertEqual(a1["events"][0]["accessory"], "Sensor 1")  # ZCONFIGUREDNAME is ""
+                self.assertEqual(a1["actionSets"][0]["actions"][0]["accessoryName"], "Lamp 1")  # configured wins
+
 
 if __name__ == "__main__":
     unittest.main()
