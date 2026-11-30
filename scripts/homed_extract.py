@@ -1075,7 +1075,9 @@ def main() -> None:
         ),
         epilog=(
             "Requires macOS Full Disk Access for Terminal. "
-            "Grant via: System Settings > Privacy & Security > Full Disk Access."
+            "Grant via: System Settings > Privacy & Security > Full Disk Access. "
+            "To avoid granting it to the terminal, build HomeKitSnapshot.app and use --snapshot "
+            "(see the README)."
         ),
     )
     source = parser.add_mutually_exclusive_group()

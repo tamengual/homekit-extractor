@@ -72,7 +72,7 @@ Granting Full Disk Access to a terminal lets everything you run in it read every
 
 ```bash
 scripts/build_snapshot_app.sh                  # needs swiftc; writes build/HomeKitSnapshot.app
-cp -R build/HomeKitSnapshot.app ~/Applications/
+mkdir -p ~/Applications && cp -R build/HomeKitSnapshot.app ~/Applications/
 # System Settings > Privacy & Security > Full Disk Access: add ~/Applications/HomeKitSnapshot.app (once)
 python3 scripts/homed_extract.py --snapshot    # runs the app, then extracts from its copy
 ```
@@ -160,10 +160,16 @@ homekit-extractor/
 │       └── HomeKitDumper.entitlements
 ├── scripts/
 │   ├── homed_extract.py                 # Standalone homed DB reader
+│   ├── homekit_snapshot.py              # Runs HomeKitSnapshot.app for --snapshot
+│   ├── build_snapshot_app.sh            # Builds and signs HomeKitSnapshot.app
 │   ├── build_cleanup_plan.py            # Export → reviewable cleanup plan
 │   ├── merge_exports.py                 # Combines app + homed outputs
 │   ├── homekit_to_ha.py                 # HomeKit → Home Assistant converter
 │   └── entity_mapper.py                 # Accessory name → HA entity mapping
+├── snapshot/
+│   └── HomeKitSnapshot/                 # Tiny app that holds Full Disk Access
+│       ├── main.swift                   # Copies core.sqlite via SQLite backup API
+│       └── Info.plist
 ├── docs/
 │   ├── SCHEMA.md                        # homed database schema reference
 │   ├── CONVERSION.md                    # HomeKit → HA conversion guide

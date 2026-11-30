@@ -88,11 +88,17 @@ func copyDatabase(to tmp: String) throws {
 
     // Online backup captures committed WAL content; a plain file copy would not.
     guard let backup = sqlite3_backup_init(dst, "main", src, "main") else {
-        throw SnapshotError(message: openFailure(dst, sqlite3_errcode(dst)))
+        throw SnapshotError(message: "cannot start backup: " + sqliteMessage(dst, sqlite3_errcode(dst)))
     }
     rc = sqlite3_backup_step(backup, -1)
     sqlite3_backup_finish(backup)
-    if rc != SQLITE_DONE { throw SnapshotError(message: openFailure(src, rc)) }
+    if rc != SQLITE_DONE {
+        // A write error on the copy is recorded on the destination handle; anything else is the source.
+        if sqlite3_errcode(dst) != SQLITE_OK {
+            throw SnapshotError(message: "cannot write snapshot: " + sqliteMessage(dst, rc))
+        }
+        throw SnapshotError(message: openFailure(src, rc))
+    }
 
     // The backup copies the WAL flag; switch the copy back so reading it leaves no -wal/-shm behind.
     rc = sqlite3_exec(dst, "PRAGMA journal_mode=DELETE", nil, nil, nil)
@@ -101,14 +107,15 @@ func copyDatabase(to tmp: String) throws {
 
 func openFailure(_ db: OpaquePointer?, _ rc: Int32) -> String {
     if [SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM].contains(rc) { return fdaHint + " " + sqliteMessage(db, rc) }
-    return "backup failed: " + sqliteMessage(db, rc)
+    return "cannot read the HomeKit database: " + sqliteMessage(db, rc)
 }
 
-func applyRetention() {
-    let names = ((try? FileManager.default.contentsOfDirectory(atPath: destDir)) ?? [])
-        .filter { $0.hasPrefix("core-") && $0.hasSuffix(".sqlite") }
+func applyRetention(keeping newest: String) {
+    // Only this app's own names; the snapshot just written always survives.
+    let others = ((try? FileManager.default.contentsOfDirectory(atPath: destDir)) ?? [])
+        .filter { $0 != newest && $0.range(of: "^core-[0-9]{8}-[0-9]{6}\\.sqlite$", options: .regularExpression) != nil }
         .sorted()
-    for name in names.dropLast(keepCount) { unlink(destDir + "/" + name) }
+    for name in others.dropLast(keepCount - 1) { unlink(destDir + "/" + name) }
 }
 
 func run() -> (snapshot: String?, error: String?) {
@@ -135,7 +142,7 @@ func run() -> (snapshot: String?, error: String?) {
         if rename(tmp, final) != 0 {
             throw SnapshotError(message: "cannot move snapshot into place: \(String(cString: strerror(errno)))")
         }
-        applyRetention()
+        applyRetention(keeping: (final as NSString).lastPathComponent)
         return (final, nil)
     } catch let e as SnapshotError {
         for suffix in ["", "-journal", "-wal", "-shm"] { unlink(tmp + suffix) }

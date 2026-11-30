@@ -44,7 +44,7 @@ codesign --verify --strict "$app"
 
 echo "Built $app (bundle id $bundle_id, signed with ${SIGN_IDENTITY:--})"
 if [ ${#flags[@]} -eq 0 ]; then
-  echo "Next: cp -R \"$app\" ~/Applications/, grant it Full Disk Access (System Settings > Privacy & Security),"
+  echo "Next: mkdir -p ~/Applications && cp -R \"$app\" ~/Applications/, grant it Full Disk Access (System Settings > Privacy & Security),"
   echo "then run: open -W ~/Applications/HomeKitSnapshot.app   (or: homed_extract.py --snapshot)"
   echo "Ad-hoc signing changes identity on every rebuild: redo the grant, or set SIGN_IDENTITY to a stable identity."
 fi
