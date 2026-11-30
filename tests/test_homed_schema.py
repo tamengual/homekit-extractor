@@ -207,6 +207,23 @@ class HomedSchemaTest(unittest.TestCase):
                 self.assertEqual(a1["events"][0]["accessory"], "Sensor 1")  # ZCONFIGUREDNAME is ""
                 self.assertEqual(a1["actionSets"][0]["actions"][0]["accessoryName"], "Lamp 1")  # configured wins
 
+    def test_every_action_set_is_exported_as_a_scene(self):
+        for numbering in (NUMBERING_ORIGINAL, NUMBERING_MACOS27):
+            def add_user_scene(conn):  # an action set no trigger points at
+                conn.execute("INSERT INTO ZMKFACTIONSET VALUES (3, NULL, 'Scene 1', 'HMActionSetTypeUserDefined')")
+                conn.execute("INSERT INTO ZMKFACTION (Z_PK, Z_ENT, ZACTIONSET, ZTARGETVALUE, ZCHARACTERISTICID, "
+                             "ZACCESSORY1, ZSERVICE) VALUES (3, ?, 3, ?, 10, 1, 1)",
+                             (numbering["MKFCharacteristicWriteAction"], b"\x02"))
+            with self.subTest(numbering=numbering["MKFTrigger"]):
+                self.db = os.path.join(self.tmp.name, f"core-{numbering['MKFTrigger']}.sqlite")
+                out = self.extract(numbering, add_user_scene)
+                self.assertEqual([(s["name"], s["type"]) for s in out["scenes"]],
+                                 [("", "HMActionSetTypeTriggerOwned")] * 2 + [("Scene 1", "HMActionSetTypeUserDefined")])
+                act = out["scenes"][2]["actions"][0]
+                self.assertEqual((act["accessoryName"], act["characteristic"], act["targetValue"]),
+                                 ("Lamp 1", "Power State", False))
+                self.assertEqual([a["name"] for a in out["accessories"]], ["Lamp 1", "Sensor 1"])
+
 
 if __name__ == "__main__":
     unittest.main()
