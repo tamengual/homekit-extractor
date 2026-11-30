@@ -630,7 +630,8 @@ def _dump_inventory(cur: sqlite3.Cursor, rooms: dict[int, str]) -> list[dict]:
     cur.execute('PRAGMA table_info("ZMKFACCESSORY")')
     cols = {row[1] for row in cur.fetchall()}
     extra = [c for c in ("ZSERIALNUMBER", "ZBRIDGE", "ZFIRMWAREVERSION") if c in cols]
-    sel = "Z_PK, ZCONFIGUREDNAME, ZMANUFACTURER, ZMODEL, ZUNIQUEIDENTIFIER, ZROOM"
+    sel = ("Z_PK, COALESCE(NULLIF(ZCONFIGUREDNAME, ''), ZPROVIDEDNAME), "
+           "ZMANUFACTURER, ZMODEL, ZUNIQUEIDENTIFIER, ZROOM")
     if extra:
         sel += ", " + ", ".join(extra)
     cur.execute(f"SELECT {sel} FROM ZMKFACCESSORY")
@@ -984,6 +985,20 @@ def extract(db_path: str, verbose: bool = False) -> dict:
 
         all_automations.append(auto)
 
+    # Scenes: every action set, not only the ones a trigger points at. User
+    # scenes (HMActionSetTypeUserDefined) are reachable from nothing else.
+    cur.execute("SELECT Z_PK, ZNAME, ZTYPE FROM ZMKFACTIONSET")
+    all_scenes = [
+        {
+            "name": aset_name or "",
+            "type": aset_type or "",
+            "actions": _extract_actions(
+                cur, schema, aset_pk, chars_by_instance, acc_names, svc_names, verbose
+            ),
+        }
+        for aset_pk, aset_name, aset_type in cur.fetchall()
+    ]
+
     inventory = _dump_inventory(cur, rooms)
     conn.close()
 
@@ -1031,6 +1046,7 @@ def extract(db_path: str, verbose: bool = False) -> dict:
         "rooms": sorted(r for r in rooms.values() if r),
         "accessories": inventory,
         "automations": all_automations,
+        "scenes": all_scenes,
     }
     return output
 
