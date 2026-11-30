@@ -66,6 +66,24 @@ cd scripts
 python3 homed_extract.py -o homekit_homed_export.json
 ```
 
+### Snapshot app: no Full Disk Access for your terminal
+
+Granting Full Disk Access to a terminal lets everything you run in it read every app's data. Instead, a tiny app (`snapshot/HomeKitSnapshot`) can hold the grant and do one thing: copy `~/Library/HomeKit/core.sqlite` to a snapshots folder. Your terminal and any agent sessions then need no grant.
+
+```bash
+scripts/build_snapshot_app.sh                  # needs swiftc; writes build/HomeKitSnapshot.app
+cp -R build/HomeKitSnapshot.app ~/Applications/
+# System Settings > Privacy & Security > Full Disk Access: add ~/Applications/HomeKitSnapshot.app (once)
+python3 scripts/homed_extract.py --snapshot    # runs the app, then extracts from its copy
+```
+
+- **Signing.** The build signs ad-hoc by default. An ad-hoc identity changes on every rebuild, so you must grant Full Disk Access again after each rebuild. Set `SIGN_IDENTITY` to a stable identity (for example an Apple Development certificate) to keep the grant across rebuilds. `BUNDLE_ID` overrides the bundle identifier.
+- **Always run it through `open`.** `--snapshot` does this for you (`open -W`). If you execute the binary inside the bundle directly, your terminal is the process macOS checks, not the app, and the copy fails without a grant.
+- **Where snapshots go.** `~/Library/Application Support/homekit-extractor/snapshots/` (mode 0700, files 0600). The newest 5 `core-*.sqlite` files are kept. Each run also writes `last-run.json` there; `--snapshot` reads it and fails on an error or a stale result instead of falling back to the live database or an old copy.
+- **No inputs.** The app reads no arguments, environment variables or config files, and shows no window or Dock icon.
+- **Narrower grant (unconfirmed).** On macOS 27.3 and later the grant may be limitable to `~/Library/HomeKit` with "Choose Folder". This has not been checked.
+- **Alternative.** `--db` and granting Full Disk Access to your terminal still work as described above.
+
 ### Step 3: Merge Both Exports
 ```bash
 python3 merge_exports.py \
@@ -259,7 +277,7 @@ The merged JSON output contains every automation with full detail:
 ### Extraction
 - **Read-only** — Extraction only reads data. The optional cleanup in Step 5 is the one part that changes your home (it deletes or enables automations and deletes empty scenes).
 - **macOS only** — The homed database is only accessible on macOS (not iOS). The Catalyst app runs on both.
-- **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal.
+- **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal, or use the [snapshot app](#snapshot-app-no-full-disk-access-for-your-terminal) instead.
 - **Protobuf UUIDs unresolvable** — Device references inside shortcut workflows use an isolated UUID namespace. The scripts fall back to name-based matching.
 - **No iCloud sync data** — This reads the local database copy. If your Home Hub hasn't synced recently, data may be stale.
 

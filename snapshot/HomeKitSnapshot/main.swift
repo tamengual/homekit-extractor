@@ -125,6 +125,8 @@ func run() -> (snapshot: String?, error: String?) {
     do {
         try copyDatabase(to: tmp)
         chmod(tmp, 0o600)
+        // SQLite can leave the -shm of the WAL-mode connection behind after the switch to DELETE.
+        for suffix in ["-journal", "-wal", "-shm"] { unlink(tmp + suffix) }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
