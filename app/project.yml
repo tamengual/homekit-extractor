@@ -24,5 +24,3 @@ targets:
         INFOPLIST_FILE: HomeKitDumper/Info.plist
         CODE_SIGN_ENTITLEMENTS: HomeKitDumper/HomeKitDumper.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.yourname.HomeKitDumper
-    entitlements:
-      path: HomeKitDumper/HomeKitDumper.entitlements
