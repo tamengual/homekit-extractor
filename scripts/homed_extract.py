@@ -27,7 +27,8 @@ Technical notes (see also the handoff document):
       device foreign key.  ZACCESSORY is always NULL -- likely a CoreData
       model versioning artifact.
     - The trigger-to-action-set relationship goes through the junction table
-      Z_41TRIGGERS_ with columns Z_41ACTIONSETS_ and Z_135TRIGGERS_.  The
+      Z_41TRIGGERS_ with columns Z_41ACTIONSETS_ and a trigger column
+      (Z_135TRIGGERS_ on earlier releases, Z_142TRIGGERS_ on macOS 27).  The
       numbers come from CoreData's internal relationship IDs.
     - ShortcutAction ZDATA blobs are binary plists containing WFWorkflowActions.
     - Within homeaccessory workflow steps, HMActionSetSerializedData is
@@ -618,6 +619,21 @@ def _extract_actions(
 # Main extraction logic
 # ---------------------------------------------------------------------------
 
+def _junction_trigger_column(cur) -> str:
+    """Return the ZMKFTRIGGER foreign-key column of the Z_41TRIGGERS_ table.
+
+    Core Data renumbers these relationship columns between model versions
+    (Z_135TRIGGERS_ on earlier macOS releases, Z_142TRIGGERS_ on macOS 27),
+    so discover the column from the schema instead of hardcoding it.
+    """
+    cur.execute("PRAGMA table_info('Z_41TRIGGERS_')")
+    for row in cur.fetchall():
+        name = row[1]
+        if name != "Z_41ACTIONSETS_" and "TRIGGER" in name.upper():
+            return name
+    return "Z_135TRIGGERS_"
+
+
 def extract(db_path: str, verbose: bool = False) -> dict:
     """Open *db_path* read-only and return the full extraction dict."""
 
@@ -714,12 +730,13 @@ def extract(db_path: str, verbose: bool = False) -> dict:
 
         # Action sets via the junction table Z_41TRIGGERS_.
         # Column Z_41ACTIONSETS_  -> ZMKFACTIONSET.Z_PK
-        # Column Z_135TRIGGERS_   -> ZMKFTRIGGER.Z_PK
+        # Trigger column name varies by macOS release -> ZMKFTRIGGER.Z_PK
+        trig_col = _junction_trigger_column(cur)
         cur.execute(
             "SELECT aset.Z_PK, aset.ZNAME, aset.ZTYPE "
             "FROM Z_41TRIGGERS_ jt "
             "JOIN ZMKFACTIONSET aset ON jt.Z_41ACTIONSETS_ = aset.Z_PK "
-            "WHERE jt.Z_135TRIGGERS_ = ?",
+            f"WHERE jt.{trig_col} = ?",
             (t_pk,),
         )
 
