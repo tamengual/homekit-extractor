@@ -257,7 +257,7 @@ The merged JSON output contains every automation with full detail:
 ## Limitations
 
 ### Extraction
-- **Read-only** — This project only reads data. It cannot modify, create, or delete automations.
+- **Read-only** — Extraction only reads data. The optional cleanup in Step 5 is the one part that changes your home (it deletes or enables automations and deletes empty scenes).
 - **macOS only** — The homed database is only accessible on macOS (not iOS). The Catalyst app runs on both.
 - **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal.
 - **Protobuf UUIDs unresolvable** — Device references inside shortcut workflows use an isolated UUID namespace. The scripts fall back to name-based matching.
@@ -276,7 +276,7 @@ The merged JSON output contains every automation with full detail:
 ## Privacy & Security
 
 - **Everything runs locally.** No network calls, no telemetry, no data leaves your machine.
-- **Read-only access.** The homed database is opened with `?mode=ro` (SQLite read-only URI). The Catalyst app uses standard HomeKit API read methods.
+- **Read-only access.** The homed database is opened with `?mode=ro` (SQLite read-only URI). The Catalyst app uses standard HomeKit API read methods, except for the optional cleanup (Step 5), which writes to your home only when you click Apply.
 - **No credentials stored.** No API keys, tokens, or passwords involved.
 - **Scrub before sharing.** The export contains device names, room names, and automation logic. Review before posting publicly.
 
@@ -360,3 +360,4 @@ Everything above works without AI. The scripts are self-contained Python with no
 - [Apple's HMCatalog sample code](https://developer.apple.com/documentation/homekit) — Reference for HomeKit API patterns
 - [FibaroHomeKitTool](https://github.com/nicorz74/FibaroHomeKitTool) — Inspiration for NSPredicate decomposition
 - Built with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) by Anthropic — AI coding agent that handled the reverse engineering, protobuf decoding, and automation conversion
+- Contributors to the macOS 26 and 27 fixes: [Djoko-cli](https://github.com/Djoko-cli) (#5, runtime schema resolution and OPACK decoding), [mattsign](https://github.com/mattsign) (#1, HomeKit entitlements and JSON sanitizing in the app), [tarekrached](https://github.com/tarekrached) (#2, accessory inventory export; #4, characteristic resolution by service and instance id; scenes export), [jkossis](https://github.com/jkossis) (#6, Shortcut step parameters and YAML quoting), [banagale](https://github.com/banagale) (#7, optional Apple Home cleanup, and merge testing on macOS 27.2.1)
