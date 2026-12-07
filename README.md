@@ -101,6 +101,27 @@ python3 homekit_to_ha.py \
 > Use `--audit-json audit.json` to get a machine-readable report for scripting
 > or building a second-pass fixer.
 
+### Step 5: Clean Up Apple Home (Optional, changes your home)
+
+If you're moving to Home Assistant and your Home is a mess, this is a good time to tidy it, since you already have a backup in `homekit_export.json`. It also helps you get by in Apple Home until Home Assistant is ready.
+
+Automations often stop working without any warning: when a sensor or button is removed or re-paired, Home treats it as a new accessory and the automation keeps an empty trigger. Scenes lose their devices the same way.
+
+```bash
+cd scripts
+python3 build_cleanup_plan.py --export ../homekit_export.json -o homekit_cleanup_plan.json
+# keep or re-enable specific automations by name:
+#   --keep "Porch Light At Dusk" --enable "Sunset, Daily"
+```
+
+The plan lists disabled automations, enabled automations with no trigger left, and empty user scenes that nothing else uses. Read and edit it, then:
+
+1. Copy it to `~/Documents/homekit_cleanup_plan.json`.
+2. In the app, click **1. Preview cleanup**. Each item is matched against the live home by `uniqueIdentifier` and name; anything renamed, missing, no longer empty, or still used by a kept automation is skipped and listed. The preview is also saved to `~/Documents/homekit_cleanup_preview.txt`.
+3. Click **2. Apply cleanup**. Results go to `~/Documents/homekit_cleanup_log.json`.
+
+Deletions can't be undone from the app. Your export is the record of what was there.
+
 ## Project Structure
 
 ```
@@ -114,12 +135,14 @@ homekit-extractor/
 │       ├── HomeKitDumperApp.swift        # @main entry point
 │       ├── ContentView.swift            # UI — export button + status
 │       ├── HomeKitExporter.swift         # Core export engine (860 lines)
+│       ├── HomeKitCleaner.swift          # Optional cleanup: apply a reviewed plan
 │       ├── SafeKVCReader.m              # ObjC KVC wrapper
 │       ├── HomeKitDumper-Bridging-Header.h
 │       ├── Info.plist
 │       └── HomeKitDumper.entitlements
 ├── scripts/
 │   ├── homed_extract.py                 # Standalone homed DB reader
+│   ├── build_cleanup_plan.py            # Export → reviewable cleanup plan
 │   ├── merge_exports.py                 # Combines app + homed outputs
 │   ├── homekit_to_ha.py                 # HomeKit → Home Assistant converter
 │   └── entity_mapper.py                 # Accessory name → HA entity mapping
@@ -200,7 +223,7 @@ The merged JSON output contains every automation with full detail:
 
 1. **`ZACCESSORY1`, not `ZACCESSORY`** — All 1,161 CharacteristicWriteAction rows have NULL in `ZACCESSORY` but valid FKs in `ZACCESSORY1`. CoreData versioning artifact.
 
-2. **Junction table naming** — The trigger↔actionset relationship uses `Z_41TRIGGERS_` with columns `Z_41ACTIONSETS_` and `Z_135TRIGGERS_`. These numbers are CoreData's internal relationship IDs.
+2. **Junction table naming** — The trigger↔actionset relationship uses `Z_41TRIGGERS_` with columns `Z_41ACTIONSETS_` and `Z_135TRIGGERS_`. These numbers are CoreData's internal relationship IDs. They change between macOS releases (`Z_142TRIGGERS_` and different `Z_ENT` values on macOS 27), so `homed_extract.py` resolves them at runtime from `Z_PRIMARYKEY` and `PRAGMA table_info`. On macOS 27 the stored values (event values, range bounds, target values) are Apple OPACK instead of binary plists; both are decoded, an undecodable value is kept as `opack:<hex>`, and an unrecognised schema stops the script with exit code 4.
 
 3. **Three layers of encoding** for Shortcut device actions:
    - Layer 1: Binary plist (`ZDATA` → `WFWorkflowActions`)
@@ -234,7 +257,7 @@ The merged JSON output contains every automation with full detail:
 ## Limitations
 
 ### Extraction
-- **Read-only** — This project only reads data. It cannot modify, create, or delete automations.
+- **Read-only** — Extraction only reads data. The optional cleanup in Step 5 is the one part that changes your home (it deletes or enables automations and deletes empty scenes).
 - **macOS only** — The homed database is only accessible on macOS (not iOS). The Catalyst app runs on both.
 - **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal.
 - **Protobuf UUIDs unresolvable** — Device references inside shortcut workflows use an isolated UUID namespace. The scripts fall back to name-based matching.
@@ -253,7 +276,7 @@ The merged JSON output contains every automation with full detail:
 ## Privacy & Security
 
 - **Everything runs locally.** No network calls, no telemetry, no data leaves your machine.
-- **Read-only access.** The homed database is opened with `?mode=ro` (SQLite read-only URI). The Catalyst app uses standard HomeKit API read methods.
+- **Read-only access.** The homed database is opened with `?mode=ro` (SQLite read-only URI). The Catalyst app uses standard HomeKit API read methods, except for the optional cleanup (Step 5), which writes to your home only when you click Apply.
 - **No credentials stored.** No API keys, tokens, or passwords involved.
 - **Scrub before sharing.** The export contains device names, room names, and automation logic. Review before posting publicly.
 
@@ -337,3 +360,4 @@ Everything above works without AI. The scripts are self-contained Python with no
 - [Apple's HMCatalog sample code](https://developer.apple.com/documentation/homekit) — Reference for HomeKit API patterns
 - [FibaroHomeKitTool](https://github.com/nicorz74/FibaroHomeKitTool) — Inspiration for NSPredicate decomposition
 - Built with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) by Anthropic — AI coding agent that handled the reverse engineering, protobuf decoding, and automation conversion
+- Contributors to the macOS 26 and 27 fixes: [Djoko-cli](https://github.com/Djoko-cli) (#5, runtime schema resolution and OPACK decoding), [mattsign](https://github.com/mattsign) (#1, HomeKit entitlements and JSON sanitizing in the app), [tarekrached](https://github.com/tarekrached) (#2, accessory inventory export; #4, characteristic resolution by service and instance id; scenes export), [jkossis](https://github.com/jkossis) (#6, Shortcut step parameters and YAML quoting), [banagale](https://github.com/banagale) (#7, optional Apple Home cleanup, and merge testing on macOS 27.2.1)
