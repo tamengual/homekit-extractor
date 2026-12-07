@@ -31,6 +31,8 @@ A Python script that reads Apple's internal HomeKit daemon database (`~/Library/
 - Device actions inside shortcuts (via protobuf-encoded `HMActionSetSerializedData`)
 - Target values (via NSKeyedArchiver-encoded binary plists)
 - Trigger events with full characteristic references
+- Every action set, under `scenes`, each with a `type`. Your own scenes are `HMActionSetTypeUserDefined`. `HMActionSetTypeTriggerOwned` sets belong to automations and are often unnamed, and Home's built-in presets have their own types (`HMActionSetTypeHomeArrival`, `HMActionSetTypeHomeDeparture`, `HMActionSetTypeWakeUp`, `HMActionSetTypeSleep`). Filter on `type` to list only user scenes.
+- Rooms and a full accessory inventory (name, manufacturer, model, serial number, firmware, room, HomeKit UUID)
 
 ### Method 3: Home Assistant Conversion (best-effort)
 Python scripts that combine both exports and produce Home Assistant automation YAML **as a starting point**. Every automation gets a readiness classification and `# TODO` annotations where manual work is needed:
