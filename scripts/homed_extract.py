@@ -18,6 +18,7 @@ Usage:
     python3 homed_extract.py                         # defaults: ~/Library/HomeKit/core.sqlite -> homekit_homed_export.json
     python3 homed_extract.py -o export.json          # custom output path
     python3 homed_extract.py --db /path/to/core.sqlite
+    python3 homed_extract.py --snapshot              # via HomeKitSnapshot.app, no Full Disk Access for the terminal
     python3 homed_extract.py --verbose               # print per-automation details to stderr
 
 Technical notes (see also the handoff document):
@@ -1074,15 +1075,33 @@ def main() -> None:
         ),
         epilog=(
             "Requires macOS Full Disk Access for Terminal. "
-            "Grant via: System Settings > Privacy & Security > Full Disk Access."
+            "Grant via: System Settings > Privacy & Security > Full Disk Access. "
+            "To avoid granting it to the terminal, build HomeKitSnapshot.app and use --snapshot "
+            "(see the README)."
         ),
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--db",
         default=os.path.expanduser("~/Library/HomeKit/core.sqlite"),
         help=(
             "Path to the homed CoreData database. "
             "Default: ~/Library/HomeKit/core.sqlite"
+        ),
+    )
+    source.add_argument(
+        "--snapshot",
+        action="store_true",
+        help=(
+            "Run HomeKitSnapshot.app (which holds Full Disk Access) and extract "
+            "from the copy it makes, instead of reading --db directly."
+        ),
+    )
+    parser.add_argument(
+        "--snapshot-app",
+        help=(
+            "Path to HomeKitSnapshot.app. Default: ~/Applications/HomeKitSnapshot.app, "
+            "then /Applications/HomeKitSnapshot.app"
         ),
     )
     parser.add_argument(
@@ -1098,6 +1117,18 @@ def main() -> None:
         help="Print per-automation details to stderr while extracting.",
     )
     args = parser.parse_args()
+    if args.snapshot_app and not args.snapshot:
+        parser.error("--snapshot-app needs --snapshot")
+
+    if args.snapshot:
+        # Imported here (not at the top) so the script still runs under `python3 -I`.
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import homekit_snapshot
+        try:
+            args.db = homekit_snapshot.take_snapshot(args.snapshot_app)
+        except homekit_snapshot.SnapshotError as exc:
+            print(f"[ERROR] Snapshot failed: {exc}", file=sys.stderr)
+            sys.exit(5)
 
     # -- Run extraction -----------------------------------------------------
     print(f"[*] Database: {args.db}", file=sys.stderr)

@@ -60,11 +60,31 @@ open HomeKitDumper.xcodeproj
 # Find homekit_export.json in Documents
 ```
 
+`xcodegen generate` leaves `HomeKitDumper.entitlements` as committed. An older `project.yml` rewrote it as an empty file, so the signed build lost HomeKit access.
+
 ### Step 2: Extract homed Database
 ```bash
 cd scripts
 python3 homed_extract.py -o homekit_homed_export.json
 ```
+
+### Snapshot app: no Full Disk Access for your terminal
+
+Granting Full Disk Access to a terminal lets everything you run in it read every app's data. Instead, a tiny app (`snapshot/HomeKitSnapshot`) can hold the grant and do one thing: copy `~/Library/HomeKit/core.sqlite` to a snapshots folder. Your terminal and any agent sessions then need no grant.
+
+```bash
+scripts/build_snapshot_app.sh                  # needs swiftc; writes build/HomeKitSnapshot.app
+mkdir -p ~/Applications && cp -R build/HomeKitSnapshot.app ~/Applications/
+# System Settings > Privacy & Security > Full Disk Access: add ~/Applications/HomeKitSnapshot.app (once)
+python3 scripts/homed_extract.py --snapshot    # runs the app, then extracts from its copy
+```
+
+- **Signing.** The build signs ad-hoc by default. An ad-hoc identity changes on every rebuild, so you must grant Full Disk Access again after each rebuild. Set `SIGN_IDENTITY` to a stable identity (for example an Apple Development certificate) to keep the grant across rebuilds. `BUNDLE_ID` overrides the bundle identifier.
+- **Always run it through `open`.** `--snapshot` does this for you (`open -W`). If you execute the binary inside the bundle directly, your terminal is the process macOS checks, not the app, and the copy fails without a grant.
+- **Where snapshots go.** `~/Library/Application Support/homekit-extractor/snapshots/` (mode 0700, files 0600). The newest 5 `core-*.sqlite` files are kept. Each run also writes `last-run.json` there; `--snapshot` reads it and fails on an error or a stale result instead of falling back to the live database or an old copy.
+- **No inputs.** The app reads no arguments, environment variables or config files, and shows no window or Dock icon.
+- **Narrower grant (unconfirmed).** On macOS 27.3 and later the grant may be limitable to `~/Library/HomeKit` with "Choose Folder". This has not been checked.
+- **Alternative.** `--db` and granting Full Disk Access to your terminal still work as described above.
 
 ### Step 3: Merge Both Exports
 ```bash
@@ -122,6 +142,38 @@ The plan lists disabled automations, enabled automations with no trigger left, a
 
 Deletions can't be undone from the app. Your export is the record of what was there.
 
+## Live state (HomeKitState)
+
+`app/HomeKitState` is a small, read-only Mac Catalyst app that prints the current state of every HomeKit accessory as one JSON document, and `scripts/homekit_state.py` turns that into a room-by-room summary. It is for questions like "what's on right now?" or "is the front door locked?", from you or an agent on the same Mac.
+
+What it is and is not:
+
+- **Read-only.** The app reads values and never writes, runs scenes or changes your Home. `scripts/check_homekitstate_readonly.sh` (part of the test suite) fails if any HomeKit API that changes a home appears in its sources.
+- **Current values, labelled.** Every value carries `source: live|cached|none`. Values of unreachable accessories are reported as `cached`, because HomeKit answers some of their reads from its cache. The summary marks anything not read live in this run as "last known" or "unknown", treats every value of an unreachable accessory as last known, and ends with an `incomplete: N values not read live` line when any shown value was not live.
+- **Nothing stored.** Output goes to stdout. The wrapper reads the app's output from a private temp folder and deletes it.
+- **No inputs.** The app reads no arguments, environment variables or config files and shows no window.
+
+One-time setup (HomeKit is a restricted entitlement, so you build and sign your own copy):
+
+1. At [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list), register an explicit App ID (for example `com.yourname.HomeKitState`) with the **HomeKit** capability. Xcode's automatic signing does not create it.
+2. Create `app/HomeKitState/Signing.local.xcconfig` (gitignored) with `DEVELOPMENT_TEAM = <your team id>` and `PRODUCT_BUNDLE_IDENTIFIER = <that App ID>`. The tracked `Signing.xcconfig` holds placeholders, and the build helper refuses to build with them.
+3. Build: `scripts/build_homekitstate.sh` (needs Xcode signed in to your team and XcodeGen). It registers this Mac and creates a development profile if needed, then checks the built app carries the HomeKit entitlement.
+4. Install: `rm -rf ~/Applications/HomeKitState.app && mkdir -p ~/Applications && ditto build/HomeKitState/Build/Products/Debug-maccatalyst/HomeKitState.app ~/Applications/HomeKitState.app` (the helper prints this line; `ditto` keeps the signature intact).
+5. First run: macOS asks to allow HomeKit access for HomeKitState. Allow it once; later runs reuse the grant as long as the team and bundle id stay the same.
+
+Usage:
+
+```bash
+python3 scripts/homekit_state.py                 # summary by room; lights, switches, locks, sensors, thermostats...
+python3 scripts/homekit_state.py --room Kitchen  # one room (case-insensitive)
+python3 scripts/homekit_state.py --name door     # accessories whose name contains "door"
+python3 scripts/homekit_state.py --json          # the app's full JSON document
+```
+
+A run takes about 15 seconds. On failure the wrapper exits non-zero and says what to do (for example, allow HomeKit in System Settings > Privacy & Security > HomeKit). Always run the app through the wrapper or `open`, never the binary inside the bundle: started that way, macOS may check HomeKit access for your terminal instead of the app.
+
+Limits: the development profile expires after a year (the wrapper warns 30 days ahead; rebuild and reinstall); the build runs only on Macs registered to your team; Mac Catalyst only. Apple does not allow HomeKit in Developer ID builds, so there are no published binaries.
+
 ## Project Structure
 
 ```
@@ -131,6 +183,7 @@ homekit-extractor/
 ├── .gitignore
 ├── app/                                 # Mac Catalyst SwiftUI app
 │   ├── project.yml                      # XcodeGen config (parameterized)
+│   ├── HomeKitState/                    # Read-only live-state app (see Live state)
 │   └── HomeKitDumper/
 │       ├── HomeKitDumperApp.swift        # @main entry point
 │       ├── ContentView.swift            # UI — export button + status
@@ -142,10 +195,18 @@ homekit-extractor/
 │       └── HomeKitDumper.entitlements
 ├── scripts/
 │   ├── homed_extract.py                 # Standalone homed DB reader
+│   ├── homekit_snapshot.py              # Runs HomeKitSnapshot.app for --snapshot
+│   ├── build_snapshot_app.sh            # Builds and signs HomeKitSnapshot.app
+│   ├── homekit_state.py                 # Live state summary via HomeKitState.app
+│   ├── build_homekitstate.sh            # Builds and signs HomeKitState.app
 │   ├── build_cleanup_plan.py            # Export → reviewable cleanup plan
 │   ├── merge_exports.py                 # Combines app + homed outputs
 │   ├── homekit_to_ha.py                 # HomeKit → Home Assistant converter
 │   └── entity_mapper.py                 # Accessory name → HA entity mapping
+├── snapshot/
+│   └── HomeKitSnapshot/                 # Tiny app that holds Full Disk Access
+│       ├── main.swift                   # Copies core.sqlite via SQLite backup API
+│       └── Info.plist
 ├── docs/
 │   ├── SCHEMA.md                        # homed database schema reference
 │   ├── CONVERSION.md                    # HomeKit → HA conversion guide
@@ -259,7 +320,7 @@ The merged JSON output contains every automation with full detail:
 ### Extraction
 - **Read-only** — Extraction only reads data. The optional cleanup in Step 5 is the one part that changes your home (it deletes or enables automations and deletes empty scenes).
 - **macOS only** — The homed database is only accessible on macOS (not iOS). The Catalyst app runs on both.
-- **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal.
+- **Full Disk Access required** — The homed database is TCC-protected. You must grant Full Disk Access to Terminal, or use the [snapshot app](#snapshot-app-no-full-disk-access-for-your-terminal) instead.
 - **Protobuf UUIDs unresolvable** — Device references inside shortcut workflows use an isolated UUID namespace. The scripts fall back to name-based matching.
 - **No iCloud sync data** — This reads the local database copy. If your Home Hub hasn't synced recently, data may be stale.
 
